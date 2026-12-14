@@ -1,221 +1,78 @@
+#include <stdio.h>
+#include <string.h>
+#include <wchar.h>
+#include <wctype.h>
 #include "stringfunc.h"
 
-static size_t next_utf8(const char *text, size_t len, size_t pos, unsigned *code)
-{
-    unsigned char a;
-    unsigned char b;
+#define CODES 1114112
 
-    a = (unsigned char)text[pos];
-    if (a < 0x80U) {
-        *code = a;
-        return 1;
-    }
-    if (a >= 0xC2U && a <= 0xDFU && pos + 1 < len) {
-        b = (unsigned char)text[pos + 1];
-        if ((b & 0xC0U) == 0x80U) {
-            *code = ((unsigned)(a & 0x1FU) << 6) | (unsigned)(b & 0x3FU);
-            return 2;
-        }
-    }
-    *code = a;
-    return 1;
+int counts[CODES];
+
+int is_word(wchar_t c)
+{
+    return iswalpha(c) || iswdigit(c);
 }
 
-static int is_letter(unsigned code)
+void frequency(const wchar_t *s)
 {
-    return (code >= 'A' && code <= 'Z') || (code >= 'a' && code <= 'z') ||
-           (code >= 0x0410U && code <= 0x044FU) || code == 0x0401U ||
-           code == 0x0451U;
-}
+    for (int i = 0; i < CODES; ++i){
+        counts[i] = 0;}
+    for (int i = 0; s[i]; ++i)
+        if ((unsigned)s[i] < CODES) ++counts[(unsigned)s[i]];
 
-static int is_digit_code(unsigned code)
-{
-    return code >= '0' && code <= '9';
-}
-
-static int is_word_code(unsigned code)
-{
-    return is_letter(code) || is_digit_code(code);
-}
-
-static void put_code(unsigned code, FILE *out)
-{
-    if (code < 0x80U) {
-        fputc((int)code, out);
-    } else {
-        fputc((int)(0xC0U | (code >> 6)), out);
-        fputc((int)(0x80U | (code & 0x3FU)), out);
+    for (int i = 0; i < CODES; ++i) {
+        if (!counts[i]) continue;
+        if (i == L'\n') printf("\\n");
+        else if (i == L'\t') printf("\\t");
+        else if (i == L'\r') printf("\\r");
+        else printf("%lc", (wint_t)i);
+        printf("\t%d\n", counts[i]);
     }
 }
 
-static void put_ascii(const char *text, FILE *out)
+void sum_digits(const wchar_t *s)
 {
-    while (*text != '\0') {
-        fputc((unsigned char)*text, out);
-        ++text;
-    }
+    int sum = 0;
+    for (int i = 0; s[i]; ++i)
+        if (s[i] >= L'0' && s[i] <= L'9') sum += s[i] - L'0';
+    printf("%d\n", sum);
 }
 
-size_t sf_count_first_line_words(const char *text, size_t len)
+void count_words(const wchar_t *s)
 {
-    size_t pos = 0;
-    size_t count = 0;
-    int in_word = 0;
-    unsigned code;
+    int i = 0, count = 0, in_word = 0;
+    wchar_t last = 0;
 
-    while (pos < len) {
-        pos += next_utf8(text, len, pos, &code);
-        if (code == '\n' || code == '\r') {
-            break;
-        }
-        if (is_word_code(code)) {
-            if (!in_word) {
-                ++count;
+    while (s[i] && !is_word(s[i])) ++i;
+    while (s[i] && is_word(s[i])) {
+        if (iswalpha(s[i])) last = s[i];
+        ++i;
+    }
+    if (last) {
+        for (i = 0; s[i]; ++i) {
+            if (is_word(s[i])) {
+                if (!in_word && s[i] == last) ++count;
                 in_word = 1;
+            } else in_word = 0;
+        }
+    }
+    printf("%d\n", count);
+}
+
+void transliterate(const wchar_t *s)
+{
+    const wchar_t *abc = L"абвгдеёжзийклмнопрстуфхцчшщъыьэюя";
+    const char *trans[] = {"a", "b", "v", "g", "d", "e", "yo", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s", "t", "u", "f", "kh", "ts", "ch", "sh", "shch", "", "y", "", "e", "yu", "ya"};
+
+    for (int i = 0; s[i]; ++i) {
+        const wchar_t *p = wcschr(abc, towlower(s[i]));
+        if (p) {
+            const char *t = trans[p - abc];
+            if (*t && iswupper(s[i])) {
+                putchar(*t - 'a' + 'A');
+                ++t;
             }
-        } else {
-            in_word = 0;
-        }
-    }
-    return count;
-}
-
-/* Задача 1 */
-void sf_print_frequency(const char *text, size_t len, FILE *out)
-{
-    static unsigned codes[65536];
-    static size_t counts[65536];
-    size_t used = 0;
-    size_t pos = 0;
-    size_t i;
-    size_t j;
-    unsigned code;
-
-    while (pos < len) {
-        pos += next_utf8(text, len, pos, &code);
-        i = 0;
-        while (i < used && codes[i] < code) {
-            ++i;
-        }
-        if (i < used && codes[i] == code) {
-            ++counts[i];
-        } else {
-            for (j = used; j > i; --j) {
-                codes[j] = codes[j - 1];
-                counts[j] = counts[j - 1];
-            }
-            codes[i] = code;
-            counts[i] = 1;
-            ++used;
-        }
-    }
-    for (i = 0; i < used; ++i) {
-        if (codes[i] == '\n') {
-            fputs("\\n", out);
-        } else if (codes[i] == '\t') {
-            fputs("\\t", out);
-        } else if (codes[i] == '\r') {
-            fputs("\\r", out);
-        } else {
-            put_code(codes[i], out);
-        }
-        fprintf(out, "\t%zu\n", counts[i]);
-    }
-}
-
-/* Задача 2/6 */
-unsigned long long sf_sum_digits(const char *text, size_t len)
-{
-    size_t pos = 0;
-    unsigned code;
-    unsigned long long sum = 0;
-
-    while (pos < len) {
-        pos += next_utf8(text, len, pos, &code);
-        if (is_digit_code(code)) {
-            sum += (unsigned long long)(code - '0');
-        }
-    }
-    return sum;
-}
-
-/* Задача 3/1 */
-size_t sf_count_words_by_first_last(const char *text, size_t len)
-{
-    size_t pos = 0;
-    size_t count = 0;
-    unsigned target = 0;
-    unsigned first;
-    unsigned code;
-    int in_word = 0;
-    int first_word_done = 0;
-    int first_word_has_letter = 0;
-
-    while (pos < len && !first_word_done) {
-        pos += next_utf8(text, len, pos, &code);
-        if (!in_word && is_word_code(code)) {
-            in_word = 1;
-        }
-        if (in_word && is_letter(code)) {
-            target = code;
-            first_word_has_letter = 1;
-        }
-        if (in_word && !is_word_code(code)) {
-            first_word_done = 1;
-        }
-    }
-    if (!first_word_done && in_word) {
-        first_word_done = 1;
-    }
-    if (!first_word_done || !first_word_has_letter) {
-        return 0;
-    }
-
-    pos = 0;
-    in_word = 0;
-    while (pos < len) {
-        pos += next_utf8(text, len, pos, &code);
-        if (!in_word && is_word_code(code)) {
-            in_word = 1;
-            first = code;
-            if (first == target) {
-                ++count;
-            }
-        } else if (in_word && !is_word_code(code)) {
-            in_word = 0;
-        }
-    }
-    return count;
-}
-
-/* Задача 4/10 */
-void sf_transliterate_russian(const char *text, size_t len, FILE *out)
-{
-    static const char *low[] = {
-        "a", "b", "v", "g", "d", "e", "zh", "z", "i", "y", "k",
-        "l", "m", "n", "o", "p", "r", "s", "t", "u", "f", "kh",
-        "ts", "ch", "sh", "shch", "", "y", "", "e", "yu", "ya"
-    };
-    static const char *up[] = {
-        "A", "B", "V", "G", "D", "E", "Zh", "Z", "I", "Y", "K",
-        "L", "M", "N", "O", "P", "R", "S", "T", "U", "F", "Kh",
-        "Ts", "Ch", "Sh", "Shch", "", "Y", "", "E", "Yu", "Ya"
-    };
-    size_t pos = 0;
-    unsigned code;
-
-    while (pos < len) {
-        pos += next_utf8(text, len, pos, &code);
-        if (code == 0x0451U) {
-            put_ascii("yo", out);
-        } else if (code == 0x0401U) {
-            put_ascii("Yo", out);
-        } else if (code >= 0x0430U && code <= 0x044FU) {
-            put_ascii(low[code - 0x0430U], out);
-        } else if (code >= 0x0410U && code <= 0x042FU) {
-            put_ascii(up[code - 0x0410U], out);
-        } else {
-            put_code(code, out);
-        }
+            printf("%s", t);
+        } else printf("%lc", (wint_t)s[i]);
     }
 }

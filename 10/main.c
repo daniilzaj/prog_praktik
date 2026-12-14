@@ -1,77 +1,50 @@
-/* ENCODING: UTF-8 */
+#include <locale.h>
 #include <stdio.h>
-
+#include <wchar.h>
 #include "stringfunc.h"
 
-#define TEXT_CAP 65536U
+#define N 65536
 
-static int same(const char *a, const char *b)
+wchar_t text[N];
+
+void run(const wchar_t *text, int n)
 {
-    while (*a != '\0' && *b != '\0' && *a == *b) {
-        ++a;
-        ++b;
-    }
-    return *a == *b;
+    printf("Пример %d\nЧастоты:\n", n);
+    frequency(text);
+    printf("Сумма цифр: ");
+    sum_digits(text);
+    printf("Количество слов: ");
+    count_words(text);
+    printf("Транслитерация:\n");
+    transliterate(text);
+    printf("\n");
 }
 
-static int read_text(char *text, size_t cap, size_t *len)
+int main(void)
 {
-    int ch;
+    size_t len = 0;
+    int number = 1, empty = 1;
+    wint_t c;
 
-    *len = 0;
-    while ((ch = fgetc(stdin)) != EOF) {
-        if (*len + 1 >= cap) {
-            return 0;
+    if (!setlocale(LC_ALL, "")) return 1;
+
+    while ((c = getwchar()) != WEOF) {
+        if (c == L'\n' && empty) {
+            if (len) {
+                text[len] = L'\0';
+                run(text, number++);
+                len = 0;
+            }
+        } else {
+            if (len == N - 1) return 1;
+            text[len++] = (wchar_t)c;
         }
-        text[*len] = (char)ch;
-        ++*len;
+        empty = c == L'\n';
     }
-    text[*len] = '\0';
-    return ferror(stdin) == 0;
-}
-
-static void usage(const char *name)
-{
-    fprintf(stderr, "Использование: %s 1|2/6|3/1|4/10 < input.txt > output.txt\n", name);
-}
-
-int main(int argc, char **argv)
-{
-    static char text[TEXT_CAP];
-    size_t len;
-    size_t words;
-    int index;
-
-    if (argc != 2) {
-        usage(argv[0]);
-        return 2;
+    if (ferror(stdin)) return 1;
+    if (len) {
+        text[len] = L'\0';
+        run(text, number);
     }
-    if (!read_text(text, TEXT_CAP, &len)) {
-        fprintf(stderr, "Ошибка чтения: текст слишком длинный или поток повреждён.\n");
-        return 1;
-    }
-
-    if (same(argv[1], "1")) {
-        sf_print_frequency(text, len, stdout);
-        return ferror(stdout) != 0;
-    }
-
-    words = sf_count_first_line_words(text, len);
-    index = (9 + (int)(words % 10U)) % 10;
-    if (index != 4) {
-        fprintf(stderr, "Этот текст даёт индекс %d, а проект рассчитан на индекс 4.\n", index);
-        return 4;
-    }
-
-    if (same(argv[1], "2/6")) {
-        printf("%llu\n", sf_sum_digits(text, len));
-    } else if (same(argv[1], "3/1")) {
-        printf("%zu\n", sf_count_words_by_first_last(text, len));
-    } else if (same(argv[1], "4/10")) {
-        sf_transliterate_russian(text, len, stdout);
-    } else {
-        fprintf(stderr, "Маршрут не входит в вариант с индексом 4.\n");
-        return 4;
-    }
-    return ferror(stdout) != 0;
+    return 0;
 }
